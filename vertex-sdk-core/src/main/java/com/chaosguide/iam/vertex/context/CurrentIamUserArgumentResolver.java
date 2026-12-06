@@ -1,6 +1,7 @@
 package com.chaosguide.iam.vertex.context;
 
 import org.springframework.core.MethodParameter;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.support.WebDataBinderFactory;
 import org.springframework.web.context.request.NativeWebRequest;
 import org.springframework.web.method.support.HandlerMethodArgumentResolver;
@@ -21,6 +22,7 @@ public class CurrentIamUserArgumentResolver implements HandlerMethodArgumentReso
             ModelAndViewContainer mavContainer,
             NativeWebRequest webRequest,
             WebDataBinderFactory binderFactory) {
+        if (IamContext.currentMachine().isPresent()) throw new AccessDeniedException("User identity required");
         return IamContext.requireCurrentUser();
     }
 }

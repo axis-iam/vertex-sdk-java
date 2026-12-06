@@ -18,6 +18,9 @@ public class IamSecurityProperties {
     /** Application.resourceAudience，用于校验 access token 的 aud；不等于 ApplicationClient.clientId。 */
     private String resourceAudience;
 
+    private String issuer;
+    private boolean allowMachineTokens;
+
     /** WEB/M2M confidential ApplicationClient 的 secret；权限同步和内部管理调用必须配置。 */
     private String clientSecret;
 
@@ -54,6 +57,10 @@ public class IamSecurityProperties {
     public String getResourceAudience() { return resourceAudience; }
     public void setResourceAudience(String resourceAudience) { this.resourceAudience = resourceAudience; }
 
+    public void setIssuer(String issuer) { this.issuer = issuer; }
+    public boolean isAllowMachineTokens() { return allowMachineTokens; }
+    public void setAllowMachineTokens(boolean allowMachineTokens) { this.allowMachineTokens = allowMachineTokens; }
+
     public String getClientSecret() { return clientSecret; }
     public void setClientSecret(String clientSecret) { this.clientSecret = clientSecret; }
 
@@ -88,7 +95,7 @@ public class IamSecurityProperties {
 
     /** JWT issuer 也使用标准化后的 IAM Server 根地址。 */
     public String getIssuerUri() {
-        return stripTrailingSlash(endpoint);
+        return stripTrailingSlash(issuer == null ? endpoint : issuer);
     }
 
     private static String stripTrailingSlash(String url) {

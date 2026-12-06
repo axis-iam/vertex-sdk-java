@@ -8,6 +8,7 @@ import com.chaosguide.iam.vertex.authz.RequirePermAspect;
 import com.chaosguide.iam.vertex.client.IamClient;
 import com.chaosguide.iam.vertex.context.CurrentIamUserArgumentResolver;
 import com.chaosguide.iam.vertex.jwt.IamJwtAuthenticationConverter;
+import com.chaosguide.iam.vertex.machine.AccessTokenVerifier;
 import com.chaosguide.iam.vertex.user.IamUserProfileService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -18,15 +19,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
-import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
-import org.springframework.security.oauth2.core.OAuth2Error;
-import org.springframework.security.oauth2.core.OAuth2TokenValidator;
-import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
-import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
-import org.springframework.security.oauth2.jwt.JwtValidators;
-import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
@@ -69,20 +62,7 @@ public class IamSecurityAutoConfiguration {
         if (audience == null || audience.isBlank()) {
             throw new IllegalArgumentException("iam.sdk.resource-audience must be configured for the SDK JwtDecoder");
         }
-        // Spring Security 的 NimbusJwtDecoder 已内置 JWKS 拉取与缓存；SDK 不再重复实现 JwtVerifier。
-        NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSetUri(props.getJwksUrl())
-                .jwsAlgorithms(algorithms -> {
-                    algorithms.add(SignatureAlgorithm.ES256);
-                    algorithms.add(SignatureAlgorithm.RS256);
-                })
-                .build();
-        OAuth2TokenValidator<Jwt> audienceValidator = jwt -> jwt.getAudience() != null && jwt.getAudience().contains(audience)
-                ? OAuth2TokenValidatorResult.success()
-                : OAuth2TokenValidatorResult.failure(new OAuth2Error(
-                        "invalid_token", "The required resource audience is missing", null));
-        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
-                JwtValidators.createDefaultWithIssuer(props.getIssuerUri()), audienceValidator));
-        return decoder;
+        return new AccessTokenVerifier(props.getIssuerUri(), props.getJwksUrl(), audience, props.isAllowMachineTokens());
     }
 
     @Bean

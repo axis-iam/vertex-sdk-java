@@ -26,4 +26,6 @@ public @interface RequirePerm {
 
     /** 权限枚举常量名，例如 {@code "POSTS_READ"}。 */
     String name();
+
+    boolean allowMachine() default false;
 }

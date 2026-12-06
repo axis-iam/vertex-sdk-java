@@ -2,6 +2,7 @@ package com.chaosguide.iam.vertex.jwt;
 
 import com.chaosguide.iam.vertex.IamSecurityProperties;
 import com.chaosguide.iam.vertex.authz.PermissionResolver;
+import com.chaosguide.iam.vertex.machine.MachinePrincipal;
 import org.springframework.core.convert.converter.Converter;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.core.GrantedAuthority;
@@ -32,13 +33,21 @@ import java.util.Set;
 public class IamJwtAuthenticationConverter implements Converter<Jwt, AbstractAuthenticationToken> {
 
     private final PermissionResolver resolver;
+    private final boolean allowMachines;
 
     public IamJwtAuthenticationConverter(PermissionResolver resolver, IamSecurityProperties props) {
         this.resolver = resolver;
+        this.allowMachines = props.isAllowMachineTokens();
     }
 
     @Override
     public AbstractAuthenticationToken convert(Jwt jwt) {
+        if (MachinePrincipal.isMachine(jwt)) {
+            if (!allowMachines) throw new OAuth2AuthenticationException(BearerTokenErrorCodes.INVALID_TOKEN);
+            var machine = MachinePrincipal.fromVerifiedJwt(jwt);
+            var authorities = machine.scopes().stream().map(SimpleGrantedAuthority::new).toList();
+            return new JwtAuthenticationToken(jwt, authorities, machine.subject());
+        }
         Set<String> roles = readStringSet(jwt, "roles");
         String appId = resolveAppId(jwt);
 

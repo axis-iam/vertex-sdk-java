@@ -1,6 +1,7 @@
 package com.chaosguide.iam.vertex.context;
 
 import com.chaosguide.iam.vertex.exception.IamSdkException;
+import com.chaosguide.iam.vertex.machine.MachinePrincipal;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -50,7 +51,7 @@ public final class IamContext {
             return Optional.of(user);
         }
         Jwt jwt = jwt(authentication);
-        if (jwt == null) {
+        if (jwt == null || MachinePrincipal.isMachine(jwt)) {
             return Optional.empty();
         }
         return Optional.of(from(authentication, jwt));
@@ -70,7 +71,15 @@ public final class IamContext {
     public static Optional<String> currentAccessToken() {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         Jwt jwt = authentication == null ? null : jwt(authentication);
-        return jwt == null ? Optional.empty() : Optional.ofNullable(jwt.getTokenValue());
+        return jwt == null || MachinePrincipal.isMachine(jwt) ? Optional.empty() : Optional.ofNullable(jwt.getTokenValue());
+    }
+
+    public static Optional<MachinePrincipal> currentMachine() {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null || !authentication.isAuthenticated()) return Optional.empty();
+        Jwt jwt = jwt(authentication);
+        return jwt != null && MachinePrincipal.isMachine(jwt)
+                ? Optional.of(MachinePrincipal.fromVerifiedJwt(jwt)) : Optional.empty();
     }
 
     public IamCurrentUser user() {

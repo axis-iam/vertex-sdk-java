@@ -361,3 +361,22 @@ The headless account-security guide also covers authenticated identifier-managem
 and the nullable, adapter-returned LINK target presentation; neither triggers browser orchestration.
 
 The account-security guide includes the typed live recovery-code remainder read (not generation-time count).
+## Application resource machine JWTs
+
+An `APPLICATION_RESOURCE` M2M client belongs immutably to one Application. Grant it existing Permission keys
+independently of user roles, then use `ClientCredentialsTokenClient(issuer, clientId, secret, Set.of("orders:read"))`
+from trusted server code. `requestToken()` requests explicit exact scopes from the real OAuth token endpoint;
+send its `accessToken()` as Bearer to the intended resource and never log it. No refresh or target override is supported.
+
+Resource B sets `iam.sdk.endpoint`, trusted `iam.sdk.issuer`, `iam.sdk.resource-audience`, and explicitly
+`iam.sdk.allow-machine-tokens=true`. Machine JWTs require ES256, exact machine claims, 300 second lifetime and
+30 seconds of clock skew. `IamContext.currentMachine()` is separate from user context. Protect typed permission
+routes with `@RequirePerm(value = AppPermissions.class, name = "READ", allowMachine = true)`; machine scopes
+are checked exactly without invoking `PermissionResolver`. User-only argument resolvers and default permission
+guards reject machines. Opaque tokens remain unsupported.
+
+When configuring Spring Security, call `new IamBearerAuthenticationEntryPoint().configure(http)` on the same
+`HttpSecurity` used for the JWT resource server. This also installs the bearer failure handler required to translate
+unavailable trusted keys into 503; Spring's default handler rethrows service failures. Invalid tokens remain 401,
+and scope/user-only rejections remain 403. The standalone `examples/resource-m2m` Maven consumer demonstrates
+real caller A → resource B HTTP with installed SDK JARs and a running IAM Server.
