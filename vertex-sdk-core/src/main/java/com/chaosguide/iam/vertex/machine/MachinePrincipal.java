@@ -1,7 +1,7 @@
 package com.chaosguide.iam.vertex.machine;
 
 import org.springframework.security.oauth2.jwt.BadJwtException;
-import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtClaimAccessor;
 
 import java.time.Duration;
 import java.util.Arrays;
@@ -15,13 +15,13 @@ public record MachinePrincipal(String subject, String applicationId, String clie
 
     public boolean hasScope(String scope) { return ClientCredentialsTokenClient.exactScope(scope) && scopes.contains(scope); }
 
-    public static boolean isMachine(Jwt jwt) {
+    public static boolean isMachine(JwtClaimAccessor jwt) {
         return "machine".equals(jwt.getClaims().get("token_use"))
                 || "client_credentials".equals(jwt.getClaims().get("grant_type"))
                 || jwt.getSubject() != null && jwt.getSubject().startsWith("client:");
     }
 
-    public static MachinePrincipal fromVerifiedJwt(Jwt jwt) {
+    public static MachinePrincipal fromVerifiedJwt(JwtClaimAccessor jwt) {
         String clientId = text(jwt, "client_id");
         String appId = text(jwt, "app_id");
         try {
@@ -45,7 +45,7 @@ public record MachinePrincipal(String subject, String applicationId, String clie
         return new MachinePrincipal(jwt.getSubject(), appId, clientId, Set.copyOf(values));
     }
 
-    private static String text(Jwt jwt, String name) {
+    private static String text(JwtClaimAccessor jwt, String name) {
         Object value = jwt.getClaims().get(name);
         if (value instanceof String text && !text.isBlank()) return text;
         throw invalid();

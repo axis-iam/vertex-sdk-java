@@ -22,14 +22,20 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.JwtException;
+import org.springframework.security.authentication.AuthenticationServiceException;
+import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException;
+import org.springframework.security.oauth2.server.resource.authentication.BearerTokenAuthenticationToken;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
 import java.time.Instant;
 import java.util.Date;
 import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -38,6 +44,56 @@ class ResourceM2mTest {
     private final MockWebServer server = new MockWebServer();
     private ECKey key;
     private String issuer;
+
+    @Test
+    void opaqueChecksEveryRequestAndSeparatesInactiveDependencyAndRecovery() throws Exception {
+        var calls = new AtomicInteger();
+        var response = new AtomicReference<>("active");
+        long issued = Instant.now().getEpochSecond() - 1;
+        var claims = new LinkedHashMap<String, Object>(Map.of(
+                "active", true, "iss", issuer, "aud", List.of("api://orders"),
+                "sub", "client:caller", "client_id", "caller", "azp", "caller",
+                "app_id", "019b1a10-a101-7000-8000-000000000001", "jti", "opaque-test", "iat", issued,
+                "exp", issued + 300));
+        claims.putAll(Map.of("token_use", "machine", "grant_type", "client_credentials", "scope", "orders:read", "scp", List.of("orders:read")));
+        server.setDispatcher(new Dispatcher() {
+            @Override
+            public MockResponse dispatch(RecordedRequest request) {
+                if (!"/oauth2/introspect".equals(request.getPath())) return new MockResponse().setResponseCode(500);
+                calls.incrementAndGet();
+                assertThat(request.getHeader("Authorization").startsWith("Basic ")).isTrue();
+                assertThat(request.getHeader("Cache-Control")).isEqualTo("no-store");
+                if (response.get().equals("unavailable")) return new MockResponse().setResponseCode(503);
+                try {
+                    return new MockResponse().setHeader("Content-Type", "application/json").setBody(response.get().equals("active")
+                            ? new ObjectMapper().writeValueAsString(claims) : "{\"active\":false}");
+                } catch (IOException failure) { throw new IllegalStateException(failure); }
+            }
+        });
+        var properties = new IamSecurityProperties();
+        properties.setAllowMachineTokens(true);
+        var converter = new IamJwtAuthenticationConverter((app, roles) -> { throw new IllegalStateException("Machine resolver invoked"); }, properties);
+        var manager = new ResourceAccessTokenAuthenticationManager(new AccessTokenVerifier(issuer, issuer + "/oauth2/jwks", "api://orders", true),
+                converter, issuer, "api://orders", Set.of("JWT", "OPAQUE"), issuer + "/oauth2/introspect", "resource", "test-secret");
+        var bearer = new BearerTokenAuthenticationToken("av_at_v1_" + "a".repeat(43));
+        for (int request = 0; request < 2; request++) {
+            SecurityContextHolder.getContext().setAuthentication(manager.authenticate(bearer));
+            assertThat(IamContext.currentMachine()).isPresent();
+            assertThat(IamContext.currentUserOptional()).isEmpty();
+        }
+        assertThat(calls).hasValue(2);
+        response.set("inactive");
+        assertThatThrownBy(() -> manager.authenticate(bearer)).isInstanceOf(InvalidBearerTokenException.class);
+        response.set("unavailable");
+        assertThatThrownBy(() -> manager.authenticate(bearer)).isInstanceOf(AuthenticationServiceException.class);
+        response.set("active");
+        assertThat(manager.authenticate(bearer).isAuthenticated()).isTrue();
+        claims.put("scope", "orders:*");
+        assertThatThrownBy(() -> manager.authenticate(bearer)).isInstanceOf(InvalidBearerTokenException.class);
+        assertThat(calls).hasValue(6);
+        assertThatThrownBy(() -> manager.authenticate(new BearerTokenAuthenticationToken("invalid.jwt.signature"))).isInstanceOf(InvalidBearerTokenException.class);
+        assertThat(calls).hasValue(6);
+    }
 
     @BeforeEach
     void setUp() throws IOException, JOSEException {

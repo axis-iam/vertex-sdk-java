@@ -2,6 +2,24 @@
 
 Spring Boot integration for Axis Vertex. The SDK verifies Axis Vertex-issued JWTs, resolves role-based permissions at runtime, and exposes type-safe permission checks through Spring Security.
 
+## Opaque resource access tokens (candidate)
+
+JWT remains the default. Before switching issuance, set `iam.sdk.accepted-token-formats=JWT,OPAQUE`,
+`iam.sdk.issuer`, `iam.sdk.resource-audience`, `iam.sdk.introspection-endpoint` (trusted issuer's `/oauth2/introspect`),
+`iam.sdk.introspection-client-id` and `iam.sdk.introspection-client-secret` on the resource server.
+The introspecting confidential WEB/M2M Client must have explicit verification permission in the same Application.
+Keep secrets in server configuration; public Clients never use these credentials.
+
+Inject `ResourceAccessTokenAuthenticationManager manager` and use
+`oauth2ResourceServer(resource -> resource.authenticationManagerResolver(request -> manager))`, as shown in
+`examples/resource-m2m`. This supports typed user/machine authentication without manufacturing a JWT for Opaque.
+Set `iam.sdk.allow-machine-tokens=true` for application resource machine callers. Each Opaque request confirms
+current IAM state with zero positive/negative cache, no retry, stale result or JWT fallback. Invalid/inactive tokens
+produce 401, insufficient scope 403, and unavailable introspection 503. Deploy verification before JWT→Opaque→JWT
+issuance changes; retain JWT acceptance until old JWTs expire. Existing Opaque tokens retain their revocation/lifetime
+rules when issuance returns to JWT. ID tokens and management tokens remain JWT. These are candidate Maven artifacts;
+`--consume-only` verifies remote artifact hashes and never builds with local Gradle.
+
 ## Permission manifest synchronization
 
 Permission publication is explicit and server-only. Use `PermissionManifestClient` or the Gradle

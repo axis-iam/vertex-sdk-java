@@ -6,6 +6,8 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtClaimAccessor;
+import org.springframework.security.oauth2.server.resource.authentication.BearerTokenAuthentication;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 
 import java.util.Collection;
@@ -50,7 +52,7 @@ public final class IamContext {
         if (authentication.getPrincipal() instanceof IamCurrentUser user) {
             return Optional.of(user);
         }
-        Jwt jwt = jwt(authentication);
+        JwtClaimAccessor jwt = jwt(authentication);
         if (jwt == null || MachinePrincipal.isMachine(jwt)) {
             return Optional.empty();
         }
@@ -70,14 +72,16 @@ public final class IamContext {
     /** Returns the raw access token for explicit user-profile calls, if Spring exposes it. */
     public static Optional<String> currentAccessToken() {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        Jwt jwt = authentication == null ? null : jwt(authentication);
-        return jwt == null || MachinePrincipal.isMachine(jwt) ? Optional.empty() : Optional.ofNullable(jwt.getTokenValue());
+        JwtClaimAccessor jwt = authentication == null ? null : jwt(authentication);
+        if (jwt == null || MachinePrincipal.isMachine(jwt)) return Optional.empty();
+        if (authentication instanceof BearerTokenAuthentication bearer) return Optional.of(bearer.getToken().getTokenValue());
+        return authentication instanceof JwtAuthenticationToken token ? Optional.of(token.getToken().getTokenValue()) : Optional.empty();
     }
 
     public static Optional<MachinePrincipal> currentMachine() {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         if (authentication == null || !authentication.isAuthenticated()) return Optional.empty();
-        Jwt jwt = jwt(authentication);
+        JwtClaimAccessor jwt = jwt(authentication);
         return jwt != null && MachinePrincipal.isMachine(jwt)
                 ? Optional.of(MachinePrincipal.fromVerifiedJwt(jwt)) : Optional.empty();
     }
@@ -126,7 +130,7 @@ public final class IamContext {
         return user.hasMfa();
     }
 
-    private static IamCurrentUser from(Authentication authentication, Jwt jwt) {
+    private static IamCurrentUser from(Authentication authentication, JwtClaimAccessor jwt) {
         Set<String> permissions = new LinkedHashSet<>();
         for (GrantedAuthority authority : authentication.getAuthorities()) {
             String value = authority.getAuthority();
@@ -153,7 +157,8 @@ public final class IamContext {
                 jwt.getClaims());
     }
 
-    private static Jwt jwt(Authentication authentication) {
+    private static JwtClaimAccessor jwt(Authentication authentication) {
+        if (authentication instanceof BearerTokenAuthentication bearer) return bearer::getTokenAttributes;
         if (authentication instanceof JwtAuthenticationToken token) {
             return token.getToken();
         }
@@ -161,7 +166,7 @@ public final class IamContext {
         return principal instanceof Jwt jwt ? jwt : null;
     }
 
-    private static String stringClaim(Jwt jwt, String name) {
+    private static String stringClaim(JwtClaimAccessor jwt, String name) {
         Object value = jwt.getClaim(name);
         if (value instanceof String s && !s.isBlank()) {
             return s;

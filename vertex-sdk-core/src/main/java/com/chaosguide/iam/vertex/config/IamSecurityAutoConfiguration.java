@@ -9,6 +9,7 @@ import com.chaosguide.iam.vertex.client.IamClient;
 import com.chaosguide.iam.vertex.context.CurrentIamUserArgumentResolver;
 import com.chaosguide.iam.vertex.jwt.IamJwtAuthenticationConverter;
 import com.chaosguide.iam.vertex.machine.AccessTokenVerifier;
+import com.chaosguide.iam.vertex.machine.ResourceAccessTokenAuthenticationManager;
 import com.chaosguide.iam.vertex.user.IamUserProfileService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -85,6 +86,17 @@ public class IamSecurityAutoConfiguration {
     @ConditionalOnBean(IamClient.class)
     public IamUserProfileService iamUserProfileService(IamClient client, IamSecurityProperties props) {
         return new IamUserProfileService(client, props);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean
+    @ConditionalOnBean(IamJwtAuthenticationConverter.class)
+    public ResourceAccessTokenAuthenticationManager iamResourceAuthenticationManager(IamSecurityProperties props,
+            IamJwtAuthenticationConverter converter, JwtDecoder decoder) {
+        return new ResourceAccessTokenAuthenticationManager(
+                decoder,
+                converter, props.getIssuerUri(), props.getResourceAudience(), props.getAcceptedTokenFormats(),
+                props.getIntrospectionEndpoint(), props.getIntrospectionClientId(), props.getIntrospectionClientSecret());
     }
 
     @Bean

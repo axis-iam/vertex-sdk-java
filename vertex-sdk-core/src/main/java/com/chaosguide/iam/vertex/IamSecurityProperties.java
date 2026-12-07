@@ -4,6 +4,7 @@ import com.chaosguide.iam.vertex.authz.FailMode;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 import java.time.Duration;
+import java.util.Set;
 
 /** SDK 运行时配置，对应接入应用里的 {@code iam.sdk.*} 配置项。 */
 @ConfigurationProperties(prefix = "iam.sdk")
@@ -20,6 +21,19 @@ public class IamSecurityProperties {
 
     private String issuer;
     private boolean allowMachineTokens;
+    private Set<String> acceptedTokenFormats = Set.of("JWT");
+    private String introspectionEndpoint;
+    private String introspectionClientId;
+    private String introspectionClientSecret;
+
+    public Set<String> getAcceptedTokenFormats() { return acceptedTokenFormats; }
+    public void setAcceptedTokenFormats(Set<String> value) { acceptedTokenFormats = Set.copyOf(value); }
+    public String getIntrospectionEndpoint() { return introspectionEndpoint; }
+    public void setIntrospectionEndpoint(String value) { introspectionEndpoint = value; }
+    public String getIntrospectionClientId() { return introspectionClientId; }
+    public void setIntrospectionClientId(String value) { introspectionClientId = value; }
+    public String getIntrospectionClientSecret() { return introspectionClientSecret; }
+    public void setIntrospectionClientSecret(String value) { introspectionClientSecret = value; }
 
     /** WEB/M2M confidential ApplicationClient 的 secret；权限同步和内部管理调用必须配置。 */
     private String clientSecret;

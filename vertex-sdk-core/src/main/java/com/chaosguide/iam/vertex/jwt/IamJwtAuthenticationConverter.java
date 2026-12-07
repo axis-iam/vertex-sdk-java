@@ -8,9 +8,14 @@ import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtClaimAccessor;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.server.resource.BearerTokenErrorCodes;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.security.oauth2.server.resource.authentication.BearerTokenAuthentication;
+import org.springframework.security.oauth2.core.DefaultOAuth2AuthenticatedPrincipal;
+import org.springframework.security.oauth2.core.OAuth2AccessToken;
+import java.util.Map;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -74,7 +79,24 @@ public class IamJwtAuthenticationConverter implements Converter<Jwt, AbstractAut
         return new JwtAuthenticationToken(jwt, authorities, principalName);
     }
 
-    private String resolveAppId(Jwt jwt) {
+    public AbstractAuthenticationToken convertOpaque(String value, Map<String, Object> claims) {
+        JwtClaimAccessor accessor = () -> claims;
+        Collection<GrantedAuthority> authorities = new ArrayList<>();
+        if (MachinePrincipal.isMachine(accessor)) {
+            if (!allowMachines) throw new OAuth2AuthenticationException(BearerTokenErrorCodes.INVALID_TOKEN);
+            var machine = MachinePrincipal.fromVerifiedJwt(accessor);
+            machine.scopes().forEach(scope -> authorities.add(new SimpleGrantedAuthority(scope)));
+        } else {
+            var roles = readStringSet(accessor, "roles");
+            roles.forEach(role -> authorities.add(new SimpleGrantedAuthority("ROLE_" + role)));
+            if (!roles.isEmpty()) resolver.resolve(resolveAppId(accessor), roles).forEach(permission -> authorities.add(new SimpleGrantedAuthority(permission)));
+        }
+        var principal = new DefaultOAuth2AuthenticatedPrincipal(accessor.getSubject(), claims, authorities);
+        var token = new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, value, accessor.getIssuedAt(), accessor.getExpiresAt());
+        return new BearerTokenAuthentication(principal, token, authorities);
+    }
+
+    private String resolveAppId(JwtClaimAccessor jwt) {
         // app_id 是 Application 上下文；aud 和 clientId 分别属于资源服务及 OAuth client。
         Object appId = jwt.getClaim("app_id");
         if (appId instanceof String s && !s.isBlank()) {
@@ -83,7 +105,7 @@ public class IamJwtAuthenticationConverter implements Converter<Jwt, AbstractAut
         throw new OAuth2AuthenticationException(BearerTokenErrorCodes.INVALID_TOKEN);
     }
 
-    private Set<String> readStringSet(Jwt jwt, String claim) {
+    private Set<String> readStringSet(JwtClaimAccessor jwt, String claim) {
         Object value = jwt.getClaim(claim);
         if (value == null) {
             return Collections.emptySet();

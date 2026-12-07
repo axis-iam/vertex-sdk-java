@@ -10,6 +10,7 @@ import subprocess
 import tarfile
 import urllib.request
 import zipfile
+import argparse
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / "build/resource-m2m"
@@ -18,6 +19,8 @@ PROXY = "http://127.0.0.1:7897"
 ENV = dict(os.environ)
 ENV.update({key: PROXY for key in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy")})
 ENV.update(NO_PROXY="localhost,127.0.0.1,::1", no_proxy="localhost,127.0.0.1,::1")
+ENV["MAVEN_OPTS"] = "-Xms64m -Xmx384m -XX:ActiveProcessorCount=2"
+ENV["JAVA_TOOL_OPTIONS"] = "-Xms64m -Xmx384m -XX:ActiveProcessorCount=2"
 ENV["RESOURCE_M2M_FIXTURE"] = str(Path(ENV.get("RESOURCE_M2M_FIXTURE", ROOT / "../../axis-iam/build/resource-m2m/private/fixture.json")).resolve())
 
 
@@ -26,17 +29,37 @@ def run(args, cwd=ROOT):
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--consume-only", action="store_true")
+    parser.add_argument("--candidate-repository", type=Path)
+    options = parser.parse_args()
+    global STAGE
+    if options.candidate_repository is not None:
+        STAGE = (ROOT / options.candidate_repository).resolve()
+    if options.consume_only and (options.candidate_repository is None or not STAGE.is_dir()):
+        raise ValueError("consume-only requires an existing candidate repository")
+    if options.consume_only and "RESOURCE_M2M_FIXTURE" not in os.environ:
+        raise ValueError("consume-only requires explicit RESOURCE_M2M_FIXTURE")
+    if options.consume_only:
+        manifest = ROOT / "build/opaque-remote-artifacts.sha256"
+        for entry in manifest.read_text().splitlines():
+            expected, relative = entry.split(maxsplit=1)
+            artifact = (STAGE / relative.lstrip("*")).resolve()
+            if not artifact.is_relative_to(STAGE):
+                raise ValueError("Remote artifact path escapes candidate repository")
+            assert hashlib.sha256(artifact.read_bytes()).hexdigest() == expected, "Remote artifact hash mismatch"
     fixture = json.loads(Path(ENV["RESOURCE_M2M_FIXTURE"]).read_text())
     local = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     with local.open(fixture["issuer"] + "/actuator/health", timeout=5) as response:
         assert json.load(response)["status"] == "UP"
     STAGE.mkdir(parents=True, exist_ok=True)
-    run(["bash", "gradlew", ":vertex-sdk-core:test", "--tests", "com.chaosguide.iam.vertex.machine.ResourceM2mTest",
+    if not options.consume_only:
+        run(["bash", "gradlew", ":vertex-sdk-core:test", "--tests", "com.chaosguide.iam.vertex.machine.ResourceM2mTest",
          "--tests", "com.chaosguide.iam.vertex.jwt.IamJwtAuthenticationConverterTest",
          "--tests", "com.chaosguide.iam.vertex.config.IamSecurityAutoConfigurationTest",
          ":vertex-sdk-core:publishAllPublicationsToPublicationStagingRepository",
          ":vertex-sdk-web:publishAllPublicationsToPublicationStagingRepository",
-         f"-PpublicationStagingRepository={STAGE}", "--no-daemon", "--max-workers=2"])
+             f"-PpublicationStagingRepository={STAGE}", "--no-daemon", "--max-workers=2"])
     hashes = {}
     for module in ("vertex-sdk-core", "vertex-sdk-web"):
         for archive in (STAGE / "com/chaosguide/iam" / module / "0.1.0").iterdir():
@@ -92,7 +115,7 @@ def main():
         source.update(path + b"\0" + (ROOT / os.fsdecode(path)).read_bytes() + b"\0")
     result = {"status": "PASS", "sourceSha256": source.hexdigest(), "artifacts": hashes, "dependencies": dependencies,
               "consumer": "standalone Maven Spring caller A and resource B over real HTTP", "bytecode": "Java17",
-              "requests": "actual Server JWT 200/401/403/503, cross-App denial, no user resolver"}
+              "requests": "actual Server JWT/Opaque/JWT 200/401/403/503, current state, cross-App denial, no user resolver"}
     (WORK / "result.json").write_text(json.dumps(result, indent=2))
     print(json.dumps(result))
 
