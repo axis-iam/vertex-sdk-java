@@ -2,7 +2,7 @@
 
 Spring Boot integration for Axis Vertex. The SDK verifies Axis Vertex-issued JWTs, resolves role-based permissions at runtime, and exposes type-safe permission checks through Spring Security.
 
-## Opaque resource access tokens (candidate)
+## Opaque resource access tokens
 
 JWT remains the default. Before switching issuance, set `iam.sdk.accepted-token-formats=JWT,OPAQUE`,
 `iam.sdk.issuer`, `iam.sdk.resource-audience`, `iam.sdk.introspection-endpoint` (trusted issuer's `/oauth2/introspect`),
@@ -17,8 +17,9 @@ Set `iam.sdk.allow-machine-tokens=true` for application resource machine callers
 current IAM state with zero positive/negative cache, no retry, stale result or JWT fallback. Invalid/inactive tokens
 produce 401, insufficient scope 403, and unavailable introspection 503. Deploy verification before JWT→Opaque→JWT
 issuance changes; retain JWT acceptance until old JWTs expire. Existing Opaque tokens retain their revocation/lifetime
-rules when issuance returns to JWT. ID tokens and management tokens remain JWT. These are candidate Maven artifacts;
-`--consume-only` verifies remote artifact hashes and never builds with local Gradle.
+rules when issuance returns to JWT. ID tokens and management tokens remain JWT. Local Maven candidate consumption
+is distinct from public publication; `--consume-only` requires an existing candidate repository and fixture and
+does not build the SDK. Follow the verifier's explicit artifact-input requirements for the selected candidate.
 
 ## Permission manifest synchronization
 
@@ -391,7 +392,8 @@ Resource B sets `iam.sdk.endpoint`, trusted `iam.sdk.issuer`, `iam.sdk.resource-
 30 seconds of clock skew. `IamContext.currentMachine()` is separate from user context. Protect typed permission
 routes with `@RequirePerm(value = AppPermissions.class, name = "READ", allowMachine = true)`; machine scopes
 are checked exactly without invoking `PermissionResolver`. User-only argument resolvers and default permission
-guards reject machines. Opaque tokens remain unsupported.
+guards reject machines. These JWT settings do not enable Opaque verification; for Opaque or mixed-format resource
+APIs, explicitly configure the introspection verifier described in “Opaque resource access tokens” above.
 
 When configuring Spring Security, call `new IamBearerAuthenticationEntryPoint().configure(http)` on the same
 `HttpSecurity` used for the JWT resource server. This also installs the bearer failure handler required to translate
